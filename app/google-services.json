@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "370383885536",
+    "project_id": "blimbostore-5edbd",
+    "storage_bucket": "blimbostore-5edbd.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:370383885536:android:401be237d44242f6f42c85",
+        "android_client_info": {
+          "package_name": "com.blimbo.store"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "370383885536-uals12defqofedrsme8r005dre3etnr7.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.blimbo.store",
+            "certificate_hash": "ceb861783272c53525e21268a5d6dbec1d3ebd41"
+          }
+        },
+        {
+          "client_id": "370383885536-mcvi16dlac6bk0tt0cnafulcoe350g93.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBMRsfJ1JGnalJ8uYWyVq86e1BpxGTw4KU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "370383885536-mcvi16dlac6bk0tt0cnafulcoe350g93.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

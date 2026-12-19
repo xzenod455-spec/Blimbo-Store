@@ -1,0 +1,154 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function uid() { return request.auth.uid; }
+    function ownerDoc() { return get(/databases/$(database)/documents/config/owner).data; }
+    function isOwner() {
+      return signedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == ownerDoc().ownerEmail;
+    }
+    function isAdmin() {
+      return signedIn()
+        && (exists(/databases/$(database)/documents/admins/$(uid())) || isOwner());
+    }
+    function parentApp(appId) { return get(/databases/$(database)/documents/apps/$(appId)).data; }
+
+    // owner code + email: never readable from the app
+    match /config/owner { allow read, write: if false; }
+
+    match /config/public {
+      allow read: if true;
+      allow write: if isOwner();
+    }
+
+    // the app tests ownership by reading this document (allowed only for the owner)
+    match /config/ownerCheck {
+      allow read: if isOwner();
+      allow write: if false;
+    }
+
+    match /users/{userId} {
+      allow read: if signedIn() && (userId == uid() || isAdmin());
+      allow create, update: if signedIn() && userId == uid()
+        && request.resource.data.get('failedAttempts', 0) >= (resource == null ? 0 : resource.data.get('failedAttempts', 0))
+        && request.resource.data.get('restores', 0) >= (resource == null ? 0 : resource.data.get('restores', 0));
+    }
+
+    match /admins/{userId} {
+      allow read: if signedIn() && (userId == uid() || isAdmin());
+      allow create: if signedIn() && userId == uid()
+        && request.auth.token.email_verified == true
+        && request.resource.data.code == ownerDoc().code
+        && (get(/databases/$(database)/documents/users/$(uid())).data.get('failedAttempts', 0)
+            - 10 * get(/databases/$(database)/documents/users/$(uid())).data.get('restores', 0)) < 10;
+      allow delete: if isOwner();
+    }
+
+    match /apps/{appId} {
+      allow read: if resource.data.status == 'approved'
+        || (signedIn() && (resource.data.developerUid == uid() || isAdmin()));
+      allow create: if signedIn()
+        && request.resource.data.developerUid == uid()
+        && request.resource.data.status == 'pending'
+        && request.resource.data.downloads == 0
+        && request.resource.data.price is int
+        && request.resource.data.price >= 0;
+      allow update: if isAdmin()
+        || (signedIn() && resource.data.developerUid == uid()
+            && request.resource.data.developerUid == uid()
+            && request.resource.data.status == 'pending'
+            && request.resource.data.downloads == resource.data.downloads
+            && request.resource.data.price is int
+            && request.resource.data.price >= 0)
+        || (signedIn()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['downloads'])
+            && request.resource.data.downloads == resource.data.downloads + 1);
+      allow delete: if isAdmin() || (signedIn() && resource.data.developerUid == uid());
+
+      // the APK link lives in a separate document so paid apps stay protected
+      match /files/{fileId} {
+        allow read: if signedIn() && (
+          parentApp(appId).developerUid == uid()
+          || isAdmin()
+          || (parentApp(appId).status == 'approved'
+              && (parentApp(appId).price == 0
+                  || (exists(/databases/$(database)/documents/orders/$(uid() + '_' + appId))
+                      && get(/databases/$(database)/documents/orders/$(uid() + '_' + appId)).data.status == 'confirmed'))));
+        allow create, update: if signedIn() && parentApp(appId).developerUid == uid();
+        allow delete: if isAdmin() || (signedIn() && parentApp(appId).developerUid == uid());
+      }
+
+      // APK file stored as numbered parts (same access rules as the files document)
+      match /apkParts/{partId} {
+        allow read: if signedIn() && (
+          parentApp(appId).developerUid == uid()
+          || isAdmin()
+          || (parentApp(appId).status == 'approved'
+              && (parentApp(appId).price == 0
+                  || (exists(/databases/$(database)/documents/orders/$(uid() + '_' + appId))
+                      && get(/databases/$(database)/documents/orders/$(uid() + '_' + appId)).data.status == 'confirmed'))));
+        allow create, update: if signedIn() && parentApp(appId).developerUid == uid();
+        allow delete: if isAdmin() || (signedIn() && parentApp(appId).developerUid == uid());
+      }
+
+      // ratings and reviews: one per user, document id = user id
+      match /reviews/{reviewId} {
+        allow read: if true;
+        allow create, update: if signedIn() && reviewId == uid()
+          && request.resource.data.userUid == uid()
+          && request.resource.data.rating is int
+          && request.resource.data.rating >= 1
+          && request.resource.data.rating <= 5
+          && request.resource.data.text.size() <= 500;
+        allow delete: if isAdmin() || (signedIn() && reviewId == uid());
+      }
+    }
+
+    match /ads/{adId} {
+      allow read: if true;
+      allow write: if isAdmin();
+
+      match /parts/{partId} {
+        allow read: if true;
+        allow write: if isAdmin();
+      }
+    }
+
+    match /paymentMethods/{id} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+
+    // order id = <buyerUid>_<appId>
+    match /orders/{orderId} {
+      allow read: if signedIn()
+        && (resource == null
+            || resource.data.userUid == uid()
+            || resource.data.developerUid == uid()
+            || isAdmin());
+      allow create: if signedIn()
+        && request.resource.data.userUid == uid()
+        && request.resource.data.status == 'pending'
+        && orderId == uid() + '_' + request.resource.data.appId
+        && request.resource.data.price == parentApp(request.resource.data.appId).price
+        && request.resource.data.developerUid == parentApp(request.resource.data.appId).developerUid;
+      allow update: if isAdmin();
+      allow delete: if signedIn() && resource.data.userUid == uid()
+        && resource.data.status in ['pending', 'rejected'];
+    }
+
+    match /withdrawals/{id} {
+      allow read: if signedIn() && (resource.data.userUid == uid() || isAdmin());
+      allow create: if signedIn()
+        && request.resource.data.userUid == uid()
+        && request.resource.data.status == 'pending'
+        && request.resource.data.amount > 0
+        && (request.resource.data.kind == 'dev'
+            || (request.resource.data.kind == 'commission' && isOwner()));
+      allow update: if isAdmin();
+    }
+  }
+}
